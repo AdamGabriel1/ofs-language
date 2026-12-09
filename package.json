@@ -1,0 +1,21 @@
+{
+  "name": "ofs-language",
+  "version": "0.1.0",
+  "description": "Testes e amostras da grammar TextMate da linguagem Obsidian Fault Script (OFS)",
+  "directories": {
+    "test": "tests"
+  },
+  "scripts": {
+    "test": "node --test tests/grammar.test.mjs",
+    "test:lsp": "node --test lsp/test"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "MIT",
+  "type": "module",
+  "dependencies": {
+    "vscode-oniguruma": "^2.0.1",
+    "vscode-textmate": "^9.4.1"
+  },
+  "private": true
+}

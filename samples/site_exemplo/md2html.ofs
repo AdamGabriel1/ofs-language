@@ -1,0 +1,270 @@
+attach {fs}
+
+// Conversor minimo Markdown -> HTML: titulos, paragrafos, listas (ul e ol), codigo, negrito, italico, links e imagens.
+// Sem attach: usa a funcao de arquivo da stdlib via build.ofs/teste.
+// Negrito nao aninha: em **x *y* z** os asteriscos internos saem literais. Italico e negrito nao se misturam.
+// shortcut: <title> vem do primeiro "# " e cai no nome do arquivo se nao houver, upgrade se precisar de formatacao no titulo.
+
+vein md_starts(s: obsidian, p: obsidian) -> bool {
+    if (ofs_str_len(s) < ofs_str_len(p)) { return false; }
+    return ofs_str_substr(s, 0, ofs_str_len(p)) == p;
+}
+
+vein md_esc(s: obsidian) -> obsidian {
+    forge out = "";
+    forge i = 0;
+    while (i < ofs_str_len(s)) {
+        forge c = ofs_str_char_at(s, i);
+        if (c == 38) { out = out + "&amp;"; }
+        else if (c == 60) { out = out + "&lt;"; }
+        else if (c == 62) { out = out + "&gt;"; }
+        else if (c == 34) { out = out + "&quot;"; }
+        else { out = out + ofs_str_substr(s, i, 1); }
+        i++;
+    }
+    return out;
+}
+
+// Procura o caractere c a partir de i; -1 se nao existir.
+vein md_find(s: obsidian, i: stone, c: stone) -> stone {
+    forge j = i;
+    while (j < ofs_str_len(s)) {
+        if (ofs_str_char_at(s, j) == c) { return j; }
+        j++;
+    }
+    return -1;
+}
+
+// Procura o par "**" a partir de i; -1 se nao existir.
+vein md_find_par(s: obsidian, i: stone) -> stone {
+    forge j = i;
+    while (j + 1 < ofs_str_len(s)) {
+        if (ofs_str_char_at(s, j) == 42 && ofs_str_char_at(s, j + 1) == 42) { return j; }
+        j++;
+    }
+    return -1;
+}
+
+// True se url comeca com p (p em minusculas), sem caixa e ignorando espaco/controle, como o navegador faz.
+vein md_comeca_ci(url: obsidian, p: obsidian) -> bool {
+    forge i = 0;
+    forge j = 0;
+    while (i < ofs_str_len(url)) {
+        forge c = ofs_str_char_at(url, i);
+        i++;
+        if (c <= 32) { continue; }
+        if (c >= 65 && c <= 90) { c = c + 32; }
+        if (c != ofs_str_char_at(p, j)) { return false; }
+        j++;
+        if (j == ofs_str_len(p)) { return true; }
+    }
+    return false;
+}
+
+// True se a URL tem esquema perigoso (javascript:, data:, vbscript:).
+vein md_perigosa(url: obsidian) -> bool {
+    return md_comeca_ci(url, "javascript:") || md_comeca_ci(url, "data:") || md_comeca_ci(url, "vbscript:");
+}
+
+// Inline: `codigo`, **negrito**, *italico*, [texto](url) e ![alt](src). Recebe texto cru; escapa aqui.
+vein md_inline(raw: obsidian) -> obsidian {
+    forge s = md_esc(raw);
+    forge out = "";
+    forge i = 0;
+    while (i < ofs_str_len(s)) {
+        forge c = ofs_str_char_at(s, i);
+        forge prox = -1;
+        if (i + 1 < ofs_str_len(s)) { prox = ofs_str_char_at(s, i + 1); }
+        forge k = -1;
+        forge img = false;
+        if (c == 33 && prox == 91) { img = true; i++; c = 91; prox = -1; if (i + 1 < ofs_str_len(s)) { prox = ofs_str_char_at(s, i + 1); } }
+        if (c == 96) {
+            k = md_find(s, i + 1, 96);
+            if (k > 0) {
+                out = out + "<code>" + ofs_str_substr(s, i + 1, k - i - 1) + "</code>";
+                i = k + 1;
+                continue;
+            }
+        }
+        if (c == 42 && prox == 42) {
+            k = md_find_par(s, i + 2);
+            if (k > i + 2) {
+                out = out + "<strong>" + ofs_str_substr(s, i + 2, k - i - 2) + "</strong>";
+                i = k + 2;
+            } else {
+                out = out + "**";
+                i = i + 2;
+            }
+            continue;
+        }
+        if (c == 42) {
+            k = md_find(s, i + 1, 42);
+            if (k > i + 1) {
+                out = out + "<em>" + ofs_str_substr(s, i + 1, k - i - 1) + "</em>";
+                i = k + 1;
+                continue;
+            }
+        }
+        if (c == 91) {
+            forge close_b = md_find(s, i, 93);
+            if (close_b > 0 && close_b + 1 < ofs_str_len(s) && ofs_str_char_at(s, close_b + 1) == 40) {
+                forge close_p = md_find(s, close_b + 2, 41);
+                if (close_p > 0) {
+                    forge texto = ofs_str_substr(s, i + 1, close_b - i - 1);
+                    forge url = ofs_str_substr(s, close_b + 2, close_p - close_b - 2);
+                    if (md_perigosa(url)) { url = "#"; }
+                    if (img) { out = out + "<img src=\"" + url + "\" alt=\"" + texto + "\">"; }
+                    else { out = out + "<a href=\"" + url + "\">" + texto + "</a>"; }
+                    i = close_p + 1;
+                    continue;
+                }
+            }
+            if (img) { out = out + "!"; }
+        }
+        out = out + ofs_str_substr(s, i, 1);
+        i++;
+    }
+    return out;
+}
+
+// Primeiro "# titulo" do documento sem o "# "; "" se nao houver.
+vein md_h1(md: obsidian) -> obsidian {
+    forge linha = "";
+    forge i = 0;
+    while (i <= ofs_str_len(md)) {
+        if (i == ofs_str_len(md) || ofs_str_char_at(md, i) == 10) {
+            if (ofs_str_len(linha) > 0 && ofs_str_char_at(linha, ofs_str_len(linha) - 1) == 13) {
+                linha = ofs_str_substr(linha, 0, ofs_str_len(linha) - 1);
+            }
+            if (md_starts(linha, "# ")) { return ofs_str_substr(linha, 2, ofs_str_len(linha) - 2); }
+            linha = "";
+        } else {
+            linha = linha + ofs_str_substr(md, i, 1);
+        }
+        i++;
+    }
+    return "";
+}
+
+// Fecha o paragrafo pendente (se houver) no corpo.
+vein md_p(body: obsidian, para: obsidian) -> obsidian {
+    if (ofs_str_len(para) == 0) { return body; }
+    return body + "<p>" + md_inline(para) + "</p>\n";
+}
+
+// Fecha a lista aberta ("ul", "ol" ou "" se nenhuma).
+vein md_fecha(body: obsidian, lista: obsidian) -> obsidian {
+    if (ofs_str_len(lista) == 0) { return body; }
+    return body + "</" + lista + ">\n";
+}
+
+// Abre a lista "tipo" se a aberta nao for ela; fecha a anterior antes.
+vein md_abre(body: obsidian, lista: obsidian, tipo: obsidian) -> obsidian {
+    if (lista == tipo) { return body; }
+    return md_fecha(body, lista) + "<" + tipo + ">\n";
+}
+
+// Tamanho do prefixo "N. " de um item numerado; 0 se a linha nao for item.
+vein md_ol_len(ln: obsidian) -> stone {
+    forge n = 0;
+    while (n < ofs_str_len(ln) && ofs_str_char_at(ln, n) >= 48 && ofs_str_char_at(ln, n) <= 57) { n++; }
+    if (n > 0 && n + 1 < ofs_str_len(ln) && ofs_str_char_at(ln, n) == 46 && ofs_str_char_at(ln, n + 1) == 32) { return n + 2; }
+    return 0;
+}
+
+// Converte o texto Markdown inteiro no HTML do corpo (sem <html>).
+vein md_to_body(md: obsidian) -> obsidian {
+    forge body = "";
+    forge para = "";
+    forge lista = "";
+    forge in_code = false;
+    forge linha = "";
+    forge i = 0;
+    forge fim = ofs_str_len(md);
+    // Roda uma vez a mais (i == fim) para processar a ultima linha sem '\n'.
+    while (i <= fim) {
+        if (i == fim || ofs_str_char_at(md, i) == 10) {
+            forge ln = linha;
+            linha = "";
+            if (ofs_str_len(ln) > 0 && ofs_str_char_at(ln, ofs_str_len(ln) - 1) == 13) {
+                ln = ofs_str_substr(ln, 0, ofs_str_len(ln) - 1);
+            }
+            if (in_code) {
+                if (md_starts(ln, "```")) { body = body + "</code></pre>\n"; in_code = false; }
+                else { body = body + md_esc(ln) + "\n"; }
+            } else if (md_starts(ln, "```")) {
+                body = md_p(body, para);
+                para = "";
+                body = md_fecha(body, lista);
+                lista = "";
+                body = body + "<pre><code>";
+                in_code = true;
+            } else if (ofs_str_len(ln) == 0) {
+                body = md_p(body, para);
+                para = "";
+                body = md_fecha(body, lista);
+                lista = "";
+            } else if (md_starts(ln, "#")) {
+                forge n = 0;
+                while (n < 6 && ofs_str_char_at(ln, n) == 35) { n++; }
+                body = md_p(body, para);
+                para = "";
+                body = md_fecha(body, lista);
+                lista = "";
+                forge tag = ofs_stone_to_obsidian(n);
+                body = body + "<h" + tag + ">" + md_inline(ofs_str_substr(ln, n + 1, ofs_str_len(ln) - n - 1)) + "</h" + tag + ">\n";
+            } else if (md_starts(ln, "- ")) {
+                body = md_p(body, para);
+                para = "";
+                body = md_abre(body, lista, "ul");
+                lista = "ul";
+                body = body + "<li>" + md_inline(ofs_str_substr(ln, 2, ofs_str_len(ln) - 2)) + "</li>\n";
+            } else if (md_ol_len(ln) > 0) {
+                forge pre = md_ol_len(ln);
+                body = md_p(body, para);
+                para = "";
+                body = md_abre(body, lista, "ol");
+                lista = "ol";
+                body = body + "<li>" + md_inline(ofs_str_substr(ln, pre, ofs_str_len(ln) - pre)) + "</li>\n";
+            } else {
+                body = md_fecha(body, lista);
+                lista = "";
+                if (ofs_str_len(para) > 0) { para = para + " " + ln; } else { para = ln; }
+            }
+        } else {
+            linha = linha + ofs_str_substr(md, i, 1);
+        }
+        i++;
+    }
+    body = md_p(body, para);
+    body = md_fecha(body, lista);
+    if (in_code) { body = body + "</code></pre>\n"; }
+    return body;
+}
+
+// Pagina completa; o titulo vem de md_h1 ou do nome do arquivo.
+vein md_page(titulo: obsidian, body: obsidian) -> obsidian {
+    return "<!doctype html>\n<html lang=\"pt-BR\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>" + md_esc(titulo) + "</title>\n</head>\n<body>\n" + body + "</body>\n</html>\n";
+}
+
+// Converte cada .md de `entrada` em `saida`/<nome>.html. Devolve quantos converteu.
+vein md_convert_dir(entrada: obsidian, saida: obsidian) -> stone {
+    fs.mkdir_all(saida);
+    forge nomes = fs.list(entrada);
+    forge total = 0;
+    forge i = 0;
+    while (i < ofs_array_len(nomes)) {
+        forge nome: obsidian = ofs_array_get(nomes, i);
+        forge n = ofs_str_len(nome);
+        if (n > 3 && ofs_str_substr(nome, n - 3, 3) == ".md") {
+            forge stem = ofs_str_substr(nome, 0, n - 3);
+            forge md = fs.read(fs.join(entrada, nome));
+            forge titulo = md_h1(md);
+            if (ofs_str_len(titulo) == 0) { titulo = stem; }
+            fs.write(fs.join(saida, stem + ".html"), md_page(titulo, md_to_body(md)));
+            total++;
+        }
+        i++;
+    }
+    return total;
+}

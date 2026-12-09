@@ -1,0 +1,10 @@
+// Gerador de site a partir de Markdown: converte site_exemplo/content/*.md em site_exemplo/public/*.html.
+// Usa o conversor md2html.ofs. Falha (exit 1) se a pasta de conteudo nao tiver nenhum .md.
+// Rode a partir de samples/: ofs run site_generator.ofs
+attach {F:site_exemplo/md2html.ofs}
+
+core main() {
+    forge n = md_convert_dir("site_exemplo/content", "site_exemplo/public");
+    if (n == 0) { echo("nenhum .md em site_exemplo/content"); exit(1); }
+    echo("paginas geradas: " + ofs_stone_to_obsidian(n));
+}

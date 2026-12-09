@@ -1,0 +1,11 @@
+mineral UserId = ingot grain value > 0
+mineral Email = rune grain contains("@")
+mineral Nota = ingot grain value >= 0 grain value <= 10
+
+vein dividir(a: ingot, b: ingot) -> ingot
+    bearing b != 0
+    settle result * b + a % b == a
+{
+    return a / b;
+}
+forge grain: ingot = 3;

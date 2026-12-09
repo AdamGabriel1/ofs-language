@@ -1,0 +1,85 @@
+// Teste: converte content/ em public/ e confere titulo, links, negrito, imagens, escape e bloco de codigo.
+// Sai com exit 1 se qualquer confere falhar.
+// Rode a partir de samples/: ofs run site_exemplo/md2html_test.ofs
+attach {fs}
+attach {F:md2html.ofs}
+
+// Conta 1 se `trecho` nao estiver em `html`.
+vein confere(nome: obsidian, html: obsidian, trecho: obsidian) -> stone {
+    if (ofs_str_len(html) == 0) { echo("FALHOU " + nome + ": arquivo vazio"); return 1; }
+    forge n = ofs_str_len(trecho);
+    forge i = 0;
+    while (i + n <= ofs_str_len(html)) {
+        if (ofs_str_substr(html, i, n) == trecho) { echo("ok " + nome + ": " + trecho); return 0; }
+        i++;
+    }
+    echo("FALHOU " + nome + ": nao achei " + trecho);
+    return 1;
+}
+
+// Conta 1 se `trecho` aparecer em `html` (nao deveria: HTML cru ou atributo quebrado).
+vein proibido(nome: obsidian, html: obsidian, trecho: obsidian) -> stone {
+    forge n = ofs_str_len(trecho);
+    forge i = 0;
+    while (i + n <= ofs_str_len(html)) {
+        if (ofs_str_substr(html, i, n) == trecho) { echo("FALHOU " + nome + ": nao deveria ter " + trecho); return 1; }
+        i++;
+    }
+    echo("ok " + nome + ": sem " + trecho);
+    return 0;
+}
+
+core main() {
+    forge n = md_convert_dir("site_exemplo/content", "site_exemplo/public");
+    forge erros = 0;
+    if (n != 2) { echo("FALHOU: esperava 2 paginas, geradas " + ofs_stone_to_obsidian(n)); erros++; }
+    forge inicio = fs.read("site_exemplo/public/inicio.html");
+    forge guia = fs.read("site_exemplo/public/guia.html");
+    erros = erros + confere("inicio.html", inicio, "<title>Bem-vindo ao site</title>");
+    erros = erros + confere("inicio.html", inicio, "<h1>Bem-vindo ao site</h1>");
+    erros = erros + confere("inicio.html", inicio, "<a href=\"guia.html\">guia de instalacao</a>");
+    erros = erros + confere("guia.html", guia, "<title>Guia de instalacao</title>");
+    erros = erros + confere("guia.html", guia, "<h1>Guia de instalacao</h1>");
+    erros = erros + confere("guia.html", guia, "<code>");
+    erros = erros + confere("guia.html", guia, "<a href=\"inicio.html\">pagina inicial</a>");
+
+    // Casos sinteticos: titulo do H1, negrito, imagem, escape de HTML cru e de aspas.
+    erros = erros + confere("md_h1", md_h1("intro\n# Titulo Real\n## sub"), "Titulo Real");
+    forge sem_h1 = md_h1("sem titulo");
+    if (ofs_str_len(sem_h1) != 0) { echo("FALHOU md_h1: deveria ser vazio"); erros++; }
+    erros = erros + confere("negrito", md_to_body("um **forte** texto"), "um <strong>forte</strong> texto");
+    erros = erros + confere("imagem", md_to_body("![logo](img/a.png)"), "<img src=\"img/a.png\" alt=\"logo\">");
+    erros = erros + confere("imagem", md_to_body("veja ![logo](a.png) aqui"), "veja <img src=\"a.png\" alt=\"logo\"> aqui");
+    erros = erros + confere("link", md_to_body("[x](y.html)"), "<a href=\"y.html\">x</a>");
+    erros = erros + confere("escape", md_to_body("<script>x</script>"), "&lt;script&gt;x&lt;/script&gt;");
+    erros = erros + proibido("escape", md_to_body("<script>x</script>"), "<script>");
+    erros = erros + confere("aspas", md_to_body("[x](a\" onmouseover=\"b)"), "href=\"a&quot; onmouseover=&quot;b\"");
+    erros = erros + proibido("aspas", md_to_body("[x](a\" onmouseover=\"b)"), "href=\"a\"");
+
+    // Esquemas perigosos viram href="#", em qualquer caixa e com espaco no meio.
+    erros = erros + confere("js", md_to_body("[x](javascript:alert(1))"), "<a href=\"#\">x</a>");
+    erros = erros + confere("js-caixa", md_to_body("[x]( JaVaScRiPt:y)"), "<a href=\"#\">x</a>");
+    erros = erros + confere("js-espaco", md_to_body("[x](java script:y)"), "<a href=\"#\">x</a>");
+    erros = erros + confere("data", md_to_body("[x](DATA:text/html,a)"), "<a href=\"#\">x</a>");
+    erros = erros + confere("vbs", md_to_body("[x](vbscript:y)"), "<a href=\"#\">x</a>");
+    erros = erros + confere("js-tab", md_to_body("[x](java\tscript:y)"), "<a href=\"#\">x</a>");
+    erros = erros + confere("img-js", md_to_body("![x](javascript:y)"), "<img src=\"#\" alt=\"x\">");
+    erros = erros + confere("link-seguro", md_to_body("[x](https://a.com/javascript:)"), "<a href=\"https://a.com/javascript:\">x</a>");
+    erros = erros + proibido("js", md_to_body("[x](javascript:alert(1))"), "javascript:");
+
+    // Italico, listas numeradas e negrito sem aninhamento.
+    erros = erros + confere("italico", md_to_body("um *it* texto"), "um <em>it</em> texto");
+    erros = erros + confere("negrito-aninhado", md_to_body("**x *y* z**"), "<strong>x *y* z</strong>");
+    erros = erros + confere("ol", md_to_body("1. um\n2. dois"), "<ol>\n<li>um</li>\n<li>dois</li>\n</ol>\n");
+    erros = erros + confere("ol-ul", md_to_body("- a\n1. b\n\n3. c"), "<ul>\n<li>a</li>\n</ul>\n<ol>\n<li>b</li>\n</ol>\n<ol>\n<li>c</li>\n</ol>\n");
+    erros = erros + confere("ol-texto", md_to_body("10 pessoas"), "<p>10 pessoas</p>");
+
+    // Sem H1 o <title> vem do nome do arquivo (md_convert_dir).
+    forge n_sem = md_convert_dir("site_exemplo/fixtures/sem_h1", "site_exemplo/teste_saida");
+    if (n_sem != 1) { echo("FALHOU fallback: esperava 1 pagina"); erros++; }
+    erros = erros + confere("fallback-title", fs.read("site_exemplo/teste_saida/sem_titulo.html"), "<title>sem_titulo</title>");
+    erros = erros + confere("fallback-h1", fs.read("site_exemplo/teste_saida/sem_titulo.html"), "<h2>So subtitulo</h2>");
+
+    if (erros > 0) { echo("FALHAS: " + ofs_stone_to_obsidian(erros)); exit(1); }
+    echo("TODOS OK");
+}

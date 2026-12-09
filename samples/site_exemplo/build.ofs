@@ -1,0 +1,8 @@
+// Gera site_exemplo/public/*.html a partir de site_exemplo/content/*.md.
+// Rode a partir de samples/: ofs run site_exemplo/build.ofs
+attach {F:md2html.ofs}
+
+core main() {
+    forge n = md_convert_dir("site_exemplo/content", "site_exemplo/public");
+    echo("paginas geradas: " + ofs_stone_to_obsidian(n));
+}

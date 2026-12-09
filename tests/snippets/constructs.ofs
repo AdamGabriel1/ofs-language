@@ -1,0 +1,20 @@
+//! doc de módulo
+#attach {F:lib/util.ofs}
+$attach {std}
+monolith Ponto { forge x: stone; }
+impl Ponto { vein norma(self: Ponto) -> stone { return self.x; } }
+strata Cor { Vermelho, Verde }
+core main() {
+    tremor { throw "falhou"; } catch (e) { echo(e); }
+    assay (n) { 1 => echo("um"); default => echo("outro"); }
+    mine (item in lista) { continue; }
+    cycle (i in 0..10) { shatter; }
+    forge s = "tab\tquebra\n";
+    forge f = f"valor {x}";
+    fracture { forge p: shard stone = null; }
+    abyss { quartz("nop"); }
+    bedrock arena { }
+    seal { echo("fim"); }
+    forge v = 0xFF as u8;
+    geode (k) -> stone { return k; }
+}
